@@ -160,7 +160,27 @@ function selectDesktopMeal(meal){
   if(!uiDesktop())return false;
   uiSelectedDay=Number(meal.closest('.day-content').dataset.day);uiSelectedMeal=Number(meal.dataset.mealIndex);renderWeekPreview();return true;
 }
+let warmPlanTimer;
+function warmPlanPhotos(days){
+  if(!('serviceWorker' in navigator)||navigator.connection?.saveData)return;
+  clearTimeout(warmPlanTimer);
+  const dishes=new Map(state.dishes.map(dish=>[dish.id,dish]));
+  const files=new Set();
+  for(const {day} of days){
+    const first=day.map(id=>dishes.get(id)).find(Boolean);
+    const file=first?.catalogSourceId&&catalogRecipePhotoFiles.get(catalogDishNameKey(first.name));
+    if(file)files.add(file);
+  }
+  if(!files.size)return;
+  warmPlanTimer=setTimeout(async()=>{
+    try{
+      const registration=await navigator.serviceWorker.ready;
+      registration.active?.postMessage({type:'WARM_PLAN_PHOTOS',files:[...files]});
+    }catch{/* The normal image requests still work without Cache Storage. */}
+  },1200);
+}
 function enhanceWeekView(days){
+  warmPlanPhotos(days);
   const grid=$('#calendar'),range=keyFor(days[0].date);
   if(range!==uiRangeKey){uiSelectedDay=0;uiSelectedMeal=0;uiRangeKey=range}
   const focus=focusPlanEntry(days,new Date(),new Set(state.dishes.map(d=>d.id)));
@@ -177,7 +197,7 @@ function enhanceWeekView(days){
       const dish=state.dishes.find(d=>d.id===meal.dataset.dishId);if(!dish)return;
       meal.classList.toggle('focus-meal',focus?.day===index&&focus.meal===mealIndex);
       if(meal.classList.contains('focus-meal')){const date=document.createElement('p');date.className='meal-date';date.textContent=formatChooserDate(days[index].date);meal.querySelector('.meal-title').before(date)}
-      const picture=meal.querySelector('.recipe-list-photo');if(picture&&meal.classList.contains('focus-meal')){const full=recipePhoto(dish);if(full)picture.src=full.src}
+      const picture=meal.querySelector('.recipe-list-photo');
       if(!picture)meal.prepend(dish.catalogSourceId?uiPlaceholder('meal-image-placeholder'):recipeTypeGraphic(dish,'meal-image-placeholder'));
       meal.querySelector('.meal-ingredient').textContent=`${dish.isTrial?'Probegericht · ':''}${plannedEntryLabel(days[index].date,mealIndex)}`;
       const mealLabel=`${dish.name} öffnen${dish.isTrial?', Probegericht':''}`;

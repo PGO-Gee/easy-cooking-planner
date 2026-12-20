@@ -439,20 +439,22 @@ h1,
 .toast-action:focus-visible { background: rgb(255 255 255 / 20%); }
 .toast-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
-/* Load the same local faces online and offline. The short block period avoids
-   painting a system font before the preloaded app font is ready. */
+/* Layout the restored view before its first paint so visible photos can decode. */
+html.design #startup-gate { position:fixed;inset:0;z-index:100; font-family:system-ui,sans-serif; }
+html.design .app-shell.preparing-view { visibility:hidden; }
+html.design .app-shell.use-system-font { --sans:system-ui,sans-serif;--serif:var(--sans);font-family:var(--sans); }
 @font-face {
   font-family: "Comic Relief";
   font-style: normal;
   font-weight: 400;
-  font-display: block;
+  font-display: swap;
   src: url("./fonts/comic-relief/ComicRelief-Regular.ttf") format("truetype");
 }
 @font-face {
   font-family: "Comic Relief";
   font-style: normal;
   font-weight: 700;
-  font-display: block;
+  font-display: swap;
   src: url("./fonts/comic-relief/ComicRelief-Bold.ttf") format("truetype");
 }
 

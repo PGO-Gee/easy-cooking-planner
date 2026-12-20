@@ -18,12 +18,20 @@
   // Legacy day arrays remain a projection used by the existing calendar. IDs belong
   // to occurrences, not recipes; deterministic migration also agrees across devices.
   function normalizeEntries(state){
-    const old=Object.values(state.cookingEntries||{}),used=new Set(),entries={};
+    // Only entries on the same date can match. Avoid scanning the entire
+    // history twice per meal when restoring a long-running household plan.
+    const byDate=new Map(),used=new Set(),entries={},dishes=new Map();
+    for(const entry of Object.values(state.cookingEntries||{})){
+      if(!byDate.has(entry.date))byDate.set(entry.date,[]);
+      byDate.get(entry.date).push(entry);
+    }
+    for(const dish of state.dishes||[])if(!dishes.has(dish.id))dishes.set(dish.id,dish);
     for(const [week,days] of Object.entries(state.plans||{}))for(let day=0;day<7;day++){
-      const date=addDays(week,day);
+      if(!days[day]?.length)continue;
+      const date=addDays(week,day),old=byDate.get(date)||[];
       (days[day]||[]).forEach((dishId,position)=>{
         const prior=old.find(e=>!used.has(e.id)&&e.date===date&&e.dishId===dishId&&e.position===position)||old.find(e=>!used.has(e.id)&&e.date===date&&e.dishId===dishId);
-        const dish=(state.dishes||[]).find(d=>d.id===dishId);if(!dish)return;
+        const dish=dishes.get(dishId);if(!dish)return;
         const id=prior?.id||`legacy:${date}:${position}:${dishId}`;used.add(id);
         const restDates=[...new Set((prior?.restDates||[]).filter(d=>validDate(d)&&d>date&&d<=addDays(date,6)))].sort();
         entries[id]={id,dishId,date,position,portions:positive(prior?.portions)&&Number(prior.portions)<=100?Number(prior.portions):Number(dish.recipe?.servings)||2,restDates,pinned:Boolean(state.pinnedMeals?.[week]?.[day]?.[position])};

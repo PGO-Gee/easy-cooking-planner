@@ -29,3 +29,19 @@ test('ordinary saves do not create a pending base and commit errors do not block
   await barrier.save({ value: 1 });
   assert.deepEqual(batches[0].map(write => write.key), ['state', 'backup']);
 });
+
+test('a concurrent edit keeps the prior base if the acknowledgement did not commit', async () => {
+  for (const fails of [false, true]) {
+    const batches = [];
+    const barrier = create({ store: { writeBatch: async writes => batches.push(writes) }, stateKey: 'state', backupKey: 'backup', pendingKey: 'pending' });
+    const commit = barrier.acknowledge({ dishes: ['submitted'] }, async () => {
+      if (fails) throw Error('disk full');
+      return false;
+    });
+    const edit = barrier.save({ dishes: ['new edit'] });
+    if (fails) await assert.rejects(commit, /disk full/);
+    else assert.equal(await commit, false);
+    await edit;
+    assert.deepEqual(batches[0].map(write => write.key), ['state', 'backup']);
+  }
+});
