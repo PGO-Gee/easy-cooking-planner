@@ -36,7 +36,7 @@
   <!-- Allow the inline startup screen to paint while the app styles load. -->
   <link rel="stylesheet" href="styles.css?v=20261220-2" />
   <link rel="stylesheet" href="interaction.css?v=20261120-3" />
-  <link rel="stylesheet" href="recipes-shopping.css?v=20261125-2" />
+  <link rel="stylesheet" href="recipes-shopping.css?v=20261220-4" />
   <link rel="stylesheet" href="auth.css?v=20261121-1" />
   <link rel="stylesheet" href="mobile.css?v=20261121-1" />
   <link id="theme-stylesheet" rel="stylesheet" href="dark-theme.css?v=20261125-1" media="(prefers-color-scheme: dark)" />
@@ -93,6 +93,7 @@
         <button id="sync-status-conflicts" class="sync-status-login" type="button" hidden>Konflikte prüfen</button>
         <button id="sync-status-login" class="sync-status-login" type="button" hidden>Erneut anmelden</button>
       </div>
+      <button id="trip-invite" type="button" hidden></button>
       <section id="home-view" class="view home-view hidden" aria-labelledby="home-title">
         <div class="home-heading"><div class="eyebrow">WOCHENTISCH</div><h1 id="home-title">Dein Zuhause</h1><p class="subheading">Was möchtest du heute planen?</p></div>
         <nav class="home-tiles" aria-label="Deine Bereiche">
@@ -128,6 +129,7 @@
       <section id="shopping-view" class="view shopping-screen hidden">
         <div class="shopping-screen-top"><button type="button" id="shopping-back" class="secondary-button">← Wochenplan</button><div class="shopping-screen-actions"><button type="button" id="shopping-history-open" class="secondary-button" aria-haspopup="dialog">Verlauf</button><button type="button" id="shopping-clear" class="secondary-button" aria-label="Einkaufsliste leeren">Liste leeren</button></div></div>
         <div class="page-heading shopping-page-heading"><div><div class="eyebrow">WOCHENPLAN</div><h1>Einkaufszettel</h1><p id="shopping-period" class="subheading"></p></div></div>
+        <button type="button" id="trip-start" class="primary-button">Einkauf starten</button>
         <p id="shopping-empty" class="empty-state hidden">Für diese Woche sind keine Gerichte geplant.</p>
         <div class="shopping-sections"><section class="shopping-section"><h2>Noch einzukaufen <span id="shopping-open-count"></span></h2><div id="shopping-open" class="shopping-tiles"></div></section><section id="shopping-done-section" class="shopping-section shopping-done-section"><h2 class="shopping-done-heading"><button type="button" id="shopping-done-toggle" class="shopping-disclosure-toggle" aria-label="Schon eingekaufte Artikel ein- oder ausklappen" aria-expanded="false" aria-controls="shopping-done"><span class="shopping-disclosure-title">Schon eingekauft</span><span id="shopping-done-count" class="shopping-disclosure-count"></span><span class="shopping-disclosure-icon" aria-hidden="true">⌄</span></button></h2><div id="shopping-done" class="shopping-tiles"></div></section></div>
         <p id="shopping-all-checked" class="empty-state" hidden>Alle Artikel sind abgehakt.</p>
@@ -200,7 +202,9 @@
   <script src="sync-write-barrier.js?v=2"></script>
   <script src="sync-coordinator.js?v=4"></script>
   <script src="ui.js?v=20261220-2"></script>
-  <script src="app.js?v=20261220-2"></script>
+  <script src="shopping-route.js?v=1"></script>
+  <script src="shopping-trip.js?v=1"></script>
+  <script src="app.js?v=20261220-4"></script>
   <script>
     if ('serviceWorker' in navigator) {
       let reloadAfterUpdate = false;

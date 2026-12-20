@@ -652,3 +652,84 @@ html.design #shopping-history-title:focus { outline: none; }
 #shopping-history-list p { margin: 4px 0 0; }
 
 #toast.has-action .toast-message { overflow-wrap: anywhere; }
+
+/* In-store shopping */
+#trip {min-height:100%;display:flex;flex-direction:column;max-width:540px;margin:auto;padding:0 14px}
+#trip button {background:none;border:0;color:inherit;font-size:16px;display:flex;align-items:center;gap:12px;padding:0}
+#trip #trip-list {flex:1}
+#trip header,#trip footer {background:var(--canvas);position:sticky;z-index:1}
+#trip header {top:0;padding:14px 4px 16px}
+#trip footer {bottom:0;padding:10px 0 max(12px,env(safe-area-inset-bottom));display:flex;justify-content:space-between}
+#trip .line {display:flex;align-items:center;gap:10px}
+#trip h1 {font:bold 26px var(--sans);margin:0;color:var(--ink)}
+#trip svg {width:23px;height:23px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#trip #trip-menu,#trip .cart {justify-content:center;display:grid;place-items:center;color:var(--action);border-radius:50%;background:var(--selection);width:44px;height:44px}
+#trip #trip-status {min-height:44px;justify-content:space-between}
+#trip small {font-size:14px;color:var(--muted)}
+#trip #trip-track {background:var(--line);border-radius:6px;overflow:hidden}
+#trip #trip-track div {background:var(--action);height:6px;border-radius:6px}
+#trip section {background:var(--paper);border:1px solid var(--line);border-radius:18px;margin-bottom:10px;padding:0 14px}
+#trip section button {width:100%;text-align:left}
+#trip .group {font-weight:bold;min-height:52px!important}
+#trip .group svg:first-child {color:var(--action)}
+#trip .group span {margin-left:auto;background:var(--canvas);color:var(--muted);font-size:14px;border-radius:9px;min-width:26px;text-align:center;padding:2px 6px}
+#trip .group[aria-expanded=true] span {color:var(--action);background:var(--selection)}
+#trip .group svg:last-child {width:18px;color:var(--muted)}
+#trip .group[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+#trip .item {border-top:1px solid var(--line);min-height:46px!important}
+#trip .item span {min-width:0;overflow-wrap:anywhere;hyphens:auto}
+#trip .item small {margin-left:auto;max-width:45%;overflow-wrap:anywhere}
+#trip .item i {width:23px;height:23px;border:1.6px solid var(--muted);border-radius:50%;flex:none;display:grid;place-items:center}
+#trip .item[aria-pressed=true] i {background:var(--action);border-color:var(--action);color:var(--on-action)}
+#trip .item[aria-pressed=true] i:before {content:"✓";font:bold 16px system-ui}
+#trip .item[aria-pressed=true] span {text-decoration:line-through;color:var(--muted)}
+#trip footer button {color:var(--action);font-weight:bold;padding:0 12px;gap:7px}
+#trip .trip-primary {background:var(--action);color:var(--on-action);border-radius:14px;padding:0 20px}
+html.design #trip-screen {
+  inset:0;width:100%;height:100dvh;max-width:none;max-height:100dvh;margin:0;padding:0;
+  border:none;border-radius:0;background:var(--canvas);overscroll-behavior:contain;
+  padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)
+}
+#trip header {padding-top:max(12px,env(safe-area-inset-top))}
+#trip h1 {font-size:23px;overflow-wrap:anywhere;line-height:1.2;max-height:3.6em;overflow:auto}
+#trip .cart,#trip #trip-add,#trip #trip-menu {flex:none;font-weight:bold}
+#trip .cart {font:32px system-ui}
+#trip #trip-add {margin-left:auto;justify-content:center;color:var(--action);font-size:22px}
+#trip .group {overflow-wrap:anywhere}
+#trip .item {user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#trip .item small {text-align:right}
+#trip #trip-network:empty {display:none}
+#trip-start,#trip-invite {width:100%;min-height:46px;margin:0 0 14px;padding:8px 12px;border:0;border-radius:14px;font:bold 16px var(--sans);overflow-wrap:anywhere}
+#trip-invite {background:var(--selection);color:var(--action)}
+html.design #trip-panel {padding:16px;width:400px;max-height:min(85dvh,calc(var(--visual-viewport-height,100dvh) - 30px - env(safe-area-inset-bottom) - env(safe-area-inset-top)));overflow:auto}
+#trip-panel h2 {margin:0 0 12px;color:var(--ink);font:bold 20px var(--sans);overflow-wrap:anywhere}
+#trip-panel button,#trip-panel label,#trip-panel input:not([type=checkbox]) {
+  display:flex;align-items:center;width:100%;min-height:46px;gap:8px;border:0;border-radius:12px;
+  padding:8px 12px;margin:5px 0;text-align:left;background:var(--paper);color:var(--ink);
+  overflow-wrap:anywhere;font:16px var(--sans)
+}
+#trip-panel input[type=checkbox] {margin-left:auto;width:24px;height:24px;accent-color:var(--action)}
+#trip-panel input:not([type=checkbox]) {border:1px solid var(--line);min-width:0}
+#trip-panel .trip-primary {justify-content:center;background:var(--action);color:var(--on-action);font-weight:bold}
+#trip-panel .trip-close {justify-content:center;color:var(--action);font-weight:bold;background:var(--canvas);position:sticky;bottom:-16px}
+#trip-panel .item small {margin-left:auto;max-width:40%}
+#trip-panel .item i:before {content:'✓';color:var(--action)}
+#trip-panel [role=alert] {color:var(--error)}
+#trip-panel .trip-move {display:flex;align-items:center;gap:6px;border-bottom:1px solid var(--line)}
+#trip-panel .trip-move span {flex:1;overflow-wrap:anywhere}
+#trip-panel .trip-move button {width:44px;justify-content:center;color:var(--action);font-size:20px}
+@media(max-width:355px){
+  #trip {padding:0 9px}
+  #trip section {padding:0 10px}
+  #trip button,#trip .line {gap:8px}
+  #trip h1 {font-size:19px}
+}
+@media(max-height:500px){#trip header,#trip footer {position:static}}
+#trip #trip-undo {color:var(--action);font-size:15px;font-weight:bold;padding-inline:4px}
+#trip-status:has(#trip-undo:not([hidden])) small {display:none}
+@media(max-width:800px){
+  html.design #trip-panel[open] {top:calc(var(--visual-viewport-top,0px) + 12px + env(safe-area-inset-top))}
+}
+#trip-panel .trip-grip {display:grid;place-items:center;min-width:44px;min-height:44px;color:var(--muted);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;font-style:normal}
+#trip-panel .trip-target {background:var(--selection)}
+#trip-panel .trip-move {scroll-margin-block:10px 56px}
