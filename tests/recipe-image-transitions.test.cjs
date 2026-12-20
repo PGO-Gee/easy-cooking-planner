@@ -113,3 +113,13 @@ test('navigation away cancels a pending recipe opening',async()=>{
   pending.resolve();await opening;
   assert.deepEqual(views,['shopping']);assert.equal(renders.length,0);
 });
+
+test('the first calendar is usable before any photo has loaded', async () => {
+  const {context,grid,photos}=calendar();
+  grid.children=[];
+  const render=context.renderCalendarContent();
+  assert.equal(grid.inert,false);
+  assert.equal(grid.children.length,1);
+  assert.equal(photos[0].photo.decoding,'async');
+  assert.equal(await render,true);
+});

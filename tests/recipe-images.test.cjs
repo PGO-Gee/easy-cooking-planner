@@ -131,3 +131,18 @@ test('a migration storage failure preserves the old cache without blocking activ
   assert.equal(worker.cachesByName.has(oldName),true);
   assert.ok(await oldCache.match(imageURL));
 });
+
+test('warming the plan caches both sizes once and ignores arbitrary paths',async()=>{
+  const worker=setup();
+  const warm=()=>new Promise(resolve=>worker.handlers.message({
+    data:{type:'WARM_PLAN_PHOTOS',files:['pasta','pasta','../other','https://other.invalid']},
+    waitUntil:resolve
+  }));
+  await warm();
+  await warm();
+  const full=imageURL.replace('-thumb','');
+  assert.deepEqual(worker.network,[full,imageURL]);
+  await worker.load(full).response;
+  await worker.load().response;
+  assert.equal(worker.network.length,2);
+});

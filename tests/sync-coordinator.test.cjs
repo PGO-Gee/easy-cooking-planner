@@ -227,3 +227,54 @@ test('a rejected persisted legacy sync is upgraded durably with a new ID and v3 
  const coordinator=create(options);await store.put('records',coordinator.keys.base,state([]));await store.put('records',coordinator.keys.state,state(['legacy edit']));const original={operation:'sync',version:2,householdId:'h',requestId:'legacy-id',base:toShared(state([])),local:toShared(state(['legacy edit']))};await store.put('records',coordinator.keys.request,original);await coordinator.flush();
  assert.deepEqual(sent[0],original);assert.equal(sent[1].version,3);assert.equal(sent[1].requestId,'upgrade-1');assert.equal(await store.get('records',coordinator.keys.request),undefined);assert.equal(await store.get('records','sync-upgrade:u:h:legacy-id'),undefined);assert.equal((await store.get('conflicts','u:h:cooking-plan:[]')).apiVersion,3);
 });
+
+test('two successive pulls update normalized UI before an unrelated local edit', async () => {
+  const store = memoryStore();
+  const raw = state(['Pasta']);
+  const normalize = value => ({ ...value, planningSettings: { adults: 2 } });
+  let memory = normalize(raw), revision = 0;
+  const writer = require('../sync-write-barrier.js').createWriter(store, 'app-state', raw);
+  const barrier = createBarrier({ store, stateKey: 'app-state', backupKey: 'backup', pendingKey: 'pending', writer });
+  const uploads = [];
+  const coordinator = create({
+    store, writer, normalize, writeBarrier: barrier, userId: 'u', householdId: 'h',
+    newRequestId: () => String(revision + 1), toShared,
+    readMemory: () => memory, applyMemory: value => { memory = normalize(value); },
+    api: {
+      pull: async () => ({ state: toShared(state(++revision === 1 ? ['Pasta','Salat'] : ['Pasta','Salat','Suppe'])), revision, conflicts: [] }),
+      sync: async request => { uploads.push(request); return {state:request.local,revision:++revision,conflicts:[]}; },
+    },
+  });
+  await store.put('records', coordinator.keys.base, raw);
+  await store.put('records', coordinator.keys.state, raw);
+  await coordinator.flush();
+  assert.deepEqual(memory.dishes, ['Pasta','Salat']);
+  await coordinator.flush();
+  assert.deepEqual(memory.dishes, ['Pasta','Salat','Suppe']);
+  assert.equal(uploads.length, 0);
+  memory.dishes.push('Pizza');
+  await barrier.save(memory);
+  await coordinator.flush();
+  assert.deepEqual(uploads[0].base.dishes, ['Pasta','Salat','Suppe']);
+  assert.deepEqual(uploads[0].local.dishes, ['Pasta','Salat','Suppe','Pizza']);
+});
+
+test('idle tab adopts a newer IndexedDB pair without uploading its stale view', async () => {
+  const store = memoryStore();
+  let memory = state(['Pasta']);
+  const newer = state(['Pasta','Salat']);
+  const writer = require('../sync-write-barrier.js').createWriter(store, 'app-state', structuredClone(memory));
+  const barrier = createBarrier({store, stateKey:'app-state', backupKey:'backup', pendingKey:'pending', writer});
+  const coordinator = create({
+    store, writer, writeBarrier:barrier, userId:'u', householdId:'h', newRequestId:()=> 'r', toShared,
+    readMemory:()=>memory, applyMemory:value=>{memory=value},
+    api:{pull:async()=>({state:newer,revision:2,conflicts:[]}),sync:assert.fail},
+  });
+  await store.put('records',coordinator.keys.state,newer);
+  await store.put('records',coordinator.keys.base,newer);
+  await coordinator.flush();
+  assert.deepEqual(memory,newer);
+  memory.dishes.push('Pizza');
+  await barrier.save(memory);
+  assert.deepEqual(await store.get('records',coordinator.keys.state),memory);
+});

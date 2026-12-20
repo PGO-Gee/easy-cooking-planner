@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const source=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
 function section(start,end){return source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)))}
-const navigation=section('function savedView()','function starterState()');
+const navigation=section('function savedView()','function enqueueOfflineStoreWrite(');
 for(const view of ['week','dishes','shopping','cooking'])test(`session restores ${view}`,()=>{
   const context={localStorage:{getItem:()=>view},lastViewStorageKey:'view'};vm.runInNewContext(navigation,context);
   assert.equal(context.viewForSession(),view);
@@ -13,7 +13,7 @@ test('invalid or unavailable navigation storage falls back to the weekly plan',(
 });
 test('cached startup renders the saved screen instead of resetting navigation',()=>{
   const elements=new Map(),calls=[];
-  const context={$:selector=>{if(!elements.has(selector))elements.set(selector,{hidden:true,classList:{add(){}}});return elements.get(selector)},state:{},updateCounts(){},renderCalendar(){},viewForSession:()=> 'shopping',setView:view=>calls.push(view),appInitialized:false};
+  const context={$:selector=>{if(!elements.has(selector))elements.set(selector,{hidden:true,classList:{add(){}}});return elements.get(selector)},state:{},prepareFirstFrame(){},updateCounts(){},renderCalendar(){},viewForSession:()=> 'shopping',setView:view=>calls.push(view),appInitialized:false};
   vm.runInNewContext(section('function renderCachedApp(','function stopRealtimeChannel('),context);context.renderCachedApp();
   assert.deepEqual(calls,['shopping']);assert.equal(context.appInitialized,true);assert.equal(elements.get('#auth-gate').hidden,true);assert.equal(elements.get('.app-shell').hidden,false);
 });

@@ -3,7 +3,7 @@ const OCR_CACHE_NAME=`wochentisch-ocr-${WochentischOCRAssets.version}:${self.reg
 const ocrUrls=new Set(WochentischOCRAssets.files.map(path=>new URL(path,self.registration.scope).href));
 const CACHE_PREFIX = 'wochentisch-shell-';
 const CACHE_SCOPE = `:${self.registration.scope}`;
-const CACHE_NAME = `${CACHE_PREFIX}v185${CACHE_SCOPE}`;
+const CACHE_NAME = `${CACHE_PREFIX}v187${CACHE_SCOPE}`;
 // Recipe URLs carry their own version; app updates must not evict these images.
 const IMAGE_CACHE_NAME = `wochentisch-recipe-images-v1${CACHE_SCOPE}`;
 const recipeImagePath = new URL('./images/recipes/', self.registration.scope).pathname;
@@ -72,7 +72,31 @@ self.addEventListener('install', event => {
   })());
 });
 
+// Keep the next few days' large photos and thumbnails available even if
+// the first visit happened before the worker took control. Never block install.
+const warming=new Set();
+async function warmPlanPhotos(files){
+  const cache=await caches.open(IMAGE_CACHE_NAME);
+  for(const name of new Set(files.slice(0,7))){
+    if(typeof name!=='string'||!/^[a-z0-9-]+$/.test(name))continue;
+    for(const suffix of ['', '-thumb']){
+      const url=new URL(`./images/recipes/${name}${suffix}.jpg?v=2`,self.registration.scope).href;
+      if(warming.has(url))continue;
+      warming.add(url);
+      try{
+        if(await cache.match(url))continue;
+        const response=await fetch(url,{priority:'low'});
+        if(response.ok&&response.headers.get('content-type')?.startsWith('image/'))await cache.put(url,response);
+      }catch{return}
+      finally{warming.delete(url)}
+    }
+  }
+}
+
 self.addEventListener('message', event => {
+  if(event.data?.type==='WARM_PLAN_PHOTOS'&&Array.isArray(event.data.files)){
+    event.waitUntil(warmPlanPhotos(event.data.files).catch(()=>{}));
+  }
   if (event.data?.type === 'ACTIVATE_UPDATE') self.skipWaiting();
 });
 
