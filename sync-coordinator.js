@@ -6,7 +6,7 @@
 
   // The UI drains its local write queue before snapshots and uses the write
   // barrier to preserve edits made during the IndexedDB transaction.
-  function create({ store, api, userId, householdId, stateKey = 'app-state', newRequestId, toShared, beforeSnapshot = async () => {}, writeBarrier, readMemory, applyMemory, locks, requireLock, requireConditional, apiVersion = 2 }) {
+  function create({ store, api, userId, householdId, stateKey = 'app-state', newRequestId, toShared, beforeSnapshot = async () => {}, writeBarrier, readMemory, applyMemory, writer, normalize = value => value, locks, requireLock, requireConditional, apiVersion = 2 }) {
     if (!store || !api || !userId || !householdId || typeof newRequestId !== 'function' || typeof toShared !== 'function') {
       throw new TypeError('Synchronisierung ist nicht vollständig eingerichtet.');
     }
@@ -97,7 +97,20 @@
           writes.push(put('conflicts', storageKey, displayed));
         }
         return { conditions, writes, onCommit: () => {
-          if (readMemory && applyMemory && equal(readMemory(), latest)) applyMemory(structuredClone(next));
+          // IndexedDB contains the server representation. The UI adds defaults
+          // when reading it, so comparing the raw objects skips later pulls.
+          const memory = readMemory?.();
+          if (!memory || !applyMemory) return;
+          // An idle tab can also adopt a more recent record from another tab.
+          // Compare against what this tab displayed before the commit.
+          const displayed = writer ? writer.current() : latest;
+          if (displayed && equal(memory, normalize(structuredClone(displayed)))) {
+            writer?.accepted(next);
+            applyMemory(structuredClone(next));
+          } else if (writer && equal(writer.current(), latest)) {
+            // A save queued during this commit will run against the new record.
+            writer.accepted(next);
+          }
         } };
       },
     }); }

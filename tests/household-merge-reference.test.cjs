@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 // Record the current three-way merge behavior before moving it to the server.
 const source = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-const stable = source.slice(source.indexOf('function stableValue('), source.indexOf('function hasUncanonicalCloudIngredients('));
+const stable = source.slice(source.indexOf('function stableValue('), source.indexOf('function mapValue('));
 const merge = source.slice(source.indexOf('function mapValue('), source.indexOf('async function persistConflicts('));
 const context = { structuredClone, shortDays: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
   cleanIngredients: value => value || [], cleanRestDays: value => value || [],
