@@ -1107,6 +1107,7 @@ document.addEventListener('touchcancel',cancelPullRefresh,{capture:true,passive:
 // across every asset so a cold network cannot hold up an offline start.
 let startupSequence=0;
 async function prepareFirstFrame(shell){
+  performance.mark('wt-render');
   const sequence=++startupSequence;
   shell.classList.add('preparing-view');
   $('#startup-gate').hidden=false;
@@ -1137,7 +1138,7 @@ async function prepareFirstFrame(shell){
     clearTimeout(timer);
     if(sequence===startupSequence){
       shell.classList.remove('preparing-view');
-      if(!shell.hidden)$('#startup-gate').hidden=true;
+      if(!shell.hidden){$('#startup-gate').hidden=true;performance.mark('wt-ready')}
     }
   }
 }
@@ -1554,6 +1555,7 @@ async function initializeAuthentication(){
   const sdk=await loadSupabaseScript();
   authClient=sdk.createClient(supabaseConfig.url,supabaseConfig.publishableKey);
   authClient.auth.onAuthStateChange((event,session)=>{
+    if(event==='INITIAL_SESSION')performance.mark('wt-auth');
     setTimeout(()=>{void handleAuthStateChange(event,session).catch(cloudError)},0);
   });
   return authClient;
@@ -1571,10 +1573,12 @@ function ensureAuthentication(){
   return authClientReadyPromise;
 }
 async function bootApplication(){
+  globalThis.performance?.mark?.('wt-boot');
   await initializeOfflineData();
   const rememberedUser=rememberedOfflineUser();
   if(rememberedUser){
     const saved=await readUserState(rememberedUser);
+    globalThis.performance?.mark?.('wt-local');
     if(rememberedUser===rememberedOfflineUser()){
       currentUserId=rememberedUser;state=saved||emptyState();hasLocalState=Boolean(saved);
       startOfflineApp();
@@ -1665,7 +1669,19 @@ function restDaysForWeek(weekKey){state.restDays??={};const days=cleanRestDays(s
 function isRestDay(date){return restDaysForWeek(keyFor(mondayFor(date))).includes(dayIndex(date))}
 function setRestDay(date,isRest){const weekKey=keyFor(mondayFor(date)),index=dayIndex(date),days=new Set(restDaysForWeek(weekKey));ensurePlanWeek(weekKey);if(isRest)days.add(index);else days.delete(index);if(days.size)state.restDays[weekKey]=[...days].sort((a,b)=>a-b);else delete state.restDays[weekKey]}
 function replaceDayPlan(date,{meals,pins,isRest}){const weekKey=keyFor(mondayFor(date)),index=dayIndex(date),plan=ensurePlanWeek(weekKey);plan[index]=meals.slice();state.pinnedMeals??={};state.pinnedMeals[weekKey]??=Array.from({length:7},()=>[]);state.pinnedMeals[weekKey][index]=pins.slice(0,meals.length);while(state.pinnedMeals[weekKey][index].length<meals.length)state.pinnedMeals[weekKey][index].push(false);setRestDay(date,isRest)}
-function planDaysInRange(start){return rangeDates(start).map(date=>({date,weekKey:keyFor(mondayFor(date)),day:planForDate(date),isRest:isRestDay(date)}))}
+// Build one index per range. Normalizing the entire history for each meal
+// made both the calendar and the shopping badge slower as the plan grew.
+function planDaysInRange(start,entries={}){
+  const byDate=new Map();
+  for(const entry of Object.values(entries)){
+    if(!byDate.has(entry.date))byDate.set(entry.date,[]);
+    byDate.get(entry.date)[entry.position]=entry;
+  }
+  return rangeDates(start).map(date=>({
+    date,weekKey:keyFor(mondayFor(date)),day:planForDate(date),isRest:isRestDay(date),
+    entries:byDate.get(keyFor(date))||[]
+  }));
+}
 function calendarStateForRange(value){
   const dishesById=new Map((value.dishes||[]).map(dish=>[dish.id,dish]));
   const entries=Object.values(value.cookingEntries||{});
@@ -2271,7 +2287,7 @@ async function renderCalendarContent({shuffleAnimation=false,droppedMeal=null,in
   const sequence=++calendarRenderSequence,scope=authScope,householdId=currentHouseholdId;
   state.cookingEntries=window.WochentischCookingPlan.normalizeEntries(state);
   const snapshot=calendarStateForRange(state),photos=[];
-  const start=rangeStart(),days=planDaysInRange(),planned=days.reduce((n,item)=>n+item.day.length,0);
+  const start=rangeStart(),days=planDaysInRange(start,state.cookingEntries),planned=days.reduce((n,item)=>n+item.day.length,0);
   const today=keyFor(new Date()),grid=$('#calendar'),fragment=document.createDocumentFragment(),dishesById=new Map(state.dishes.map(dish=>[dish.id,dish]));
   const firstRender=initial||!grid.children.length;
   const focus=typeof focusPlanEntry==='function'&&!uiDesktop()?focusPlanEntry(days,new Date(),new Set(dishesById.keys())):null;
@@ -3012,7 +3028,11 @@ function updateShoppingSummaryCount(){
   if(typeof updateShoppingCheckedVisibility==='function')updateShoppingCheckedVisibility(open,remaining,checked);
 }
 function shoppingListItems(start){
-  const days=planDaysInRange(start),weekKeys=[...new Set(days.map(item=>item.weekKey))],selected=days.flatMap(({date,weekKey,day})=>day.map((id,position)=>({dish:state.dishes.find(d=>d.id===id),weekKey,entry:window.WochentischCookingPlan.entryAt(state,keyFor(date),position)})).filter(item=>item.dish));
+  const days=planDaysInRange(start,window.WochentischCookingPlan.normalizeEntries(state));
+  const weekKeys=[...new Set(days.map(item=>item.weekKey))];
+  const selected=days.flatMap(({entries,weekKey,day})=>day.map((id,position)=>({
+    dish:state.dishes.find(d=>d.id===id),weekKey,entry:entries[position]
+  })).filter(item=>item.dish));
   state.shoppingChecks??={};state.hiddenShoppingItems??={};state.manualShoppingItems??={};
   // A hidden planned ingredient can still have a manual entry in the same week.
   const counts=plannedShoppingItems(selected,state.hiddenShoppingItems);

@@ -160,10 +160,19 @@
     ['Putenkeule', 'Putenkeulen'], ['Lammkeule', 'Lammkeulen'], ['Lammkotelett', 'Lammkoteletts']
   ].forEach(([canonical, ...variants]) => addAliases(canonical, variants));
 
+  // Recipes repeat the same names in their ingredient and shopping lists.
+  // Cache only short strings and cap the number of user-entered names.
+  const normalizedNames = new Map();
   function normalize(value) {
+    if (normalizedNames.has(value)) return normalizedNames.get(value);
     const name = typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
     if (!name) return '';
-    return aliases.get(aliasKey(name)) || name;
+    const result = aliases.get(aliasKey(name)) || name;
+    if (value.length <= 100) {
+      if (normalizedNames.size >= 1024) normalizedNames.clear();
+      normalizedNames.set(value, result);
+    }
+    return result;
   }
 
   function key(value) {

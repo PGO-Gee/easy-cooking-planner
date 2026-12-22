@@ -143,6 +143,45 @@ function cookingEntryOverlay(dialog){
   layer.addEventListener('click',event=>{if(event.target===layer&&backdropPressed)dialog.close()});
   return dialog;
 }
+// Capture launch conditions before a new worker takes control or the device rotates.
+// This report stays in memory and contains no account or recipe data.
+function appendStartupReport(account){
+  const standalone=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+  const controlled=Boolean(navigator.serviceWorker?.controller);
+  const image=[...document.querySelectorAll('link[rel="apple-touch-startup-image"]')]
+    .find(link=>matchMedia(link.media).matches);
+  const version=new URL(document.querySelector('script[src^="app.js"]').src).searchParams.get('v');
+  const details=document.createElement('details'),summary=document.createElement('summary');
+  details.className='startup-report';
+  summary.textContent='Startdiagnose';
+  const info=document.createElement('p'),rows=document.createElement('dl');
+  info.textContent='Zeiten ab Seitenaufruf. Die Zeit vom Antippen bis zum Start von WebKit ist nicht enthalten.';
+  details.append(summary,info,rows);
+  account.append(details);
+  details.addEventListener('toggle',()=>{
+    if(!details.open)return;
+    const nav=performance.getEntriesByType('navigation')[0];
+    const time=value=>Number.isFinite(value)?Math.round(value)+' ms':'–';
+    const mark=name=>time(performance.getEntriesByName(name)[0]?.startTime);
+    rows.replaceChildren();
+    for(const [label,value] of [
+      ['App-Version',version],
+      ['Modus',standalone?'Homescreen':'Browser'],
+      ['Service Worker',controlled?'aktiv':'inaktiv'],
+      ['Passendes Startbild',image?image.href.split('/').pop():'keins'],
+      ['HTML-Antwort',time(nav?.responseStart||undefined)],
+      ['Erster Inhalt',mark('first-contentful-paint')],
+      ['App-Code gestartet',mark('wt-boot')],
+      ['Lokale Daten bereit',mark('wt-local')],
+      ['Ansicht aufgebaut',mark('wt-render')],
+      ['Ansicht freigegeben',mark('wt-ready')],
+      ['Anmeldestatus erhalten',mark('wt-auth')]
+    ]){
+      const term=document.createElement('dt'),data=document.createElement('dd');
+      term.textContent=label;data.textContent=value;rows.append(term,data);
+    }
+  });
+}
 function uiDialog(id,title){
   let dialog=document.getElementById(id);if(dialog)return dialog;
   dialog=document.createElement('dialog');dialog.id=id;dialog.className='ui-dialog';dialog.setAttribute('aria-labelledby',`${id}-title`);
@@ -199,7 +238,7 @@ function enhanceWeekView(days){
       if(meal.classList.contains('focus-meal')){const date=document.createElement('p');date.className='meal-date';date.textContent=formatChooserDate(days[index].date);meal.querySelector('.meal-title').before(date)}
       const picture=meal.querySelector('.recipe-list-photo');
       if(!picture)meal.prepend(dish.catalogSourceId?uiPlaceholder('meal-image-placeholder'):recipeTypeGraphic(dish,'meal-image-placeholder'));
-      meal.querySelector('.meal-ingredient').textContent=`${dish.isTrial?'Probegericht · ':''}${plannedEntryLabel(days[index].date,mealIndex)}`;
+      meal.querySelector('.meal-ingredient').textContent=`${dish.isTrial?'Probegericht · ':''}${plannedEntryLabel(days[index].date,Number(meal.dataset.mealIndex),days[index].entries)}`;
       const mealLabel=`${dish.name} öffnen${dish.isTrial?', Probegericht':''}`;
       meal.setAttribute('aria-label',mealLabel);
       meal.querySelector('.meal-time').textContent=`${dish.time||30} Min.`;
@@ -489,6 +528,7 @@ function initializeDesign(){
   // Counters remain as compatibility targets for the existing state renderer.
   const counters=document.createElement('div');counters.hidden=true;['nav-count','dish-count','shopping-nav-count'].forEach(id=>{if(!document.getElementById(id)){const node=document.createElement('span');node.id=id;counters.append(node)}});document.body.append(counters);const dock=document.createElement('div');dock.className='mobile-nav-dock';dock.append(nav);$('.app-shell').append(dock);
   const account=uiDialog('account-dialog','Dein Konto');const accountMenu=$('#profile-actions-menu');const accountName=document.createElement('p');accountName.id='account-name';accountName.className='account-name';account.append(accountName,accountMenu);accountMenu.hidden=false;
+  appendStartupReport(account);
   const openAccount=()=>{accountMenu.hidden=false;account.showModal()};account.addEventListener('click',event=>{if(event.target.closest('.profile-action,.nav-item'))account.close()});
   const admin=$('#catalog-admin-nav');accountMenu.append(admin);
   accountAvatar=uiButton('',openAccount,{className:'account-avatar'});accountAvatar.id='account-avatar';accountAvatar.setAttribute('aria-haspopup','dialog');$('#household-open').querySelector('span:last-child').textContent='Profil & Haushalt';

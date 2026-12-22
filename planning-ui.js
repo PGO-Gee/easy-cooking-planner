@@ -68,7 +68,7 @@ function commitCookingChange(create,message,{trialDishId,shopping,onError=showTo
   return true
 }
 function plannedServingsForMeal(meal){const date=rangeDates()[Number(meal.closest('.day-content')?.dataset.day)],entry=date&&window.WochentischCookingPlan.entryAt(state,keyFor(date),Number(meal.dataset.mealIndex));return entry?window.WochentischCookingPlan.total(entry):null}
-function plannedEntryLabel(date,position){const model=window.WochentischCookingPlan,entry=model.entryAt(state,keyFor(date),position);return entry?`${window.WochentischRecipes.formatAmount(model.total(entry))} Portionen${entry.restDates.length?` · für ${1+entry.restDates.length} Tage`:''}`:'Portionen unbekannt'}
+function plannedEntryLabel(date,position,entries){const model=window.WochentischCookingPlan,entry=entries?entries[position]:model.entryAt(state,keyFor(date),position);return entry?`${window.WochentischRecipes.formatAmount(model.total(entry))} Portionen${entry.restDates.length?` · für ${1+entry.restDates.length} Tage`:''}`:'Portionen unbekannt'}
 function openCookingEntryOptions(date,position,{editQuantity=false}={}){
   const model=window.WochentischCookingPlan,entry=model.entryAt(state,keyFor(date),position);if(!entry)return;
   const dish=state.dishes.find(d=>d.id===entry.dishId);if(!dish)return;
