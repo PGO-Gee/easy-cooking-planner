@@ -43,6 +43,21 @@ const root=path.resolve(__dirname,'..');
     const navigation=page.goto('http://localhost/',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#startup-gate',{timeout:2000});
     await page.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0,null,{timeout:2000});
+    for(const [width,height] of [[320,568],[393,852],[852,393],[390,300],[1280,800]]){
+      for(const colorScheme of ['light','dark']){
+        await page.setViewportSize({width,height});
+        await page.emulateMedia({colorScheme,reducedMotion:'reduce'});
+        const gate=await page.locator('#startup-gate').evaluate(element=>{
+          const logo=element.querySelector('svg').getBoundingClientRect();
+          const copy=element.querySelector('p').getBoundingClientRect();
+          return {background:getComputedStyle(element).backgroundColor,
+            centered:Math.abs(logo.x+logo.width/2-innerWidth/2)<1 && Math.abs(logo.y+logo.height/2-innerHeight/2)<1,
+            fits:logo.width===72 && copy.top>logo.bottom && copy.bottom<=innerHeight && document.documentElement.scrollWidth===innerWidth};
+        });
+        assert.equal(gate.background,colorScheme==='dark'?'rgb(23, 27, 33)':'rgb(246, 247, 250)');
+        assert.ok(gate.centered && gate.fits,JSON.stringify({width,height,gate}));
+      }
+    }
     releaseStyles();
     await navigation;
     await page.waitForFunction(()=>offlineStoreReady);
