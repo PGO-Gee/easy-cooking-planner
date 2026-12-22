@@ -55,3 +55,49 @@ test('a failed local save ends the refresh and reports the storage error',async(
   vm.runInNewContext(section('function finishPullRefresh()','function cancelPullRefresh()'),context);context.finishPullRefresh();await Promise.resolve();rejectWrite(Error('disk full'));await new Promise(setImmediate);
   assert.equal(statuses.length,1);assert.equal(statuses[0].options.storageError,true);assert.equal(indicators.at(-1),undefined);assert.equal(timers.length,0);
 });
+
+function cachedAuthNotice(){
+  const messages=[],status={hidden:true},timers=new Map();
+  let notify;
+  const context={
+    currentUserId:'user',rememberedOfflineUser:()=>'user',loadCookingHouseholdScope:()=>'',authScope:1,
+    appInitialized:false,renderCachedApp(){},authNoticeTimer:undefined,unresolvedConflicts:[],
+    navigator:{onLine:true},$:()=>status,updateSyncStatus:message=>messages.push(message),
+    setTimeout(fn,delay){timers.set(delay,fn);return delay},clearTimeout:id=>timers.delete(id),
+    supabaseConfig:{url:'test',publishableKey:'test'},performance:{mark(){}},
+    loadSupabaseScript:async()=>({createClient:()=>({auth:{onAuthStateChange(fn){notify=fn}}})})
+  };
+  vm.runInNewContext(section('function startOfflineApp(','async function resumeCloudSession(')+
+    section('async function initializeAuthentication(','function ensureAuthentication('),context);
+  context.startOfflineApp();
+  return {context,messages,status,timers,notifySession:()=>notify('INITIAL_SESSION',{user:{id:'user'}})};
+}
+test('fast authentication cancels the startup notice before rendering it',async()=>{
+  const {context,messages,timers,notifySession}=cachedAuthNotice();
+  assert.ok(timers.has(3000));
+  await context.initializeAuthentication();
+  notifySession();
+  assert.equal(timers.has(3000),false);
+  assert.deepEqual(messages,[]);
+});
+test('a delayed auth notice cannot replace warnings, conflicts or a different session',()=>{
+  for(const change of [({status})=>status.hidden=false,({context})=>context.unresolvedConflicts.push({}),({context})=>context.authScope++]){
+    const fixture=cachedAuthNotice();
+    change(fixture);
+    fixture.timers.get(3000)();
+    assert.deepEqual(fixture.messages,[]);
+  }
+});
+test('reauthentication is actionable immediately and cancels the pending notice',()=>{
+  const {context,messages,timers}=cachedAuthNotice();
+  context.startOfflineApp({reauthRequired:true});
+  assert.match(messages[0],/erneute Anmeldung/);
+  assert.equal(timers.has(3000),false);
+});
+test('the offline warning is immediate even during an authentication check',()=>{
+  const {context,messages,timers}=cachedAuthNotice();
+  context.navigator.onLine=false;
+  context.startOfflineApp();
+  assert.match(messages[0],/^Offline/);
+  assert.equal(timers.has(3000),false);
+});

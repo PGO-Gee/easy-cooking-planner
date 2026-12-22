@@ -3,9 +3,10 @@ const OCR_CACHE_NAME=`wochentisch-ocr-${WochentischOCRAssets.version}:${self.reg
 const ocrUrls=new Set(WochentischOCRAssets.files.map(path=>new URL(path,self.registration.scope).href));
 const CACHE_PREFIX = 'wochentisch-shell-';
 const CACHE_SCOPE = `:${self.registration.scope}`;
-const CACHE_NAME = `${CACHE_PREFIX}v190${CACHE_SCOPE}`;
+const CACHE_NAME = `${CACHE_PREFIX}v191${CACHE_SCOPE}`;
 // Recipe URLs carry their own version; app updates must not evict these images.
 const IMAGE_CACHE_NAME = `wochentisch-recipe-images-v1${CACHE_SCOPE}`;
+const startupImagePath = new URL('./icons/startup/', self.registration.scope).pathname;
 const recipeImagePath = new URL('./images/recipes/', self.registration.scope).pathname;
 const SUPABASE_SCRIPT = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.js';
 const SUPABASE_INTEGRITY = 'sha384-TcHRA3zBbn+Lexh5n+Oil4guNPOS3rjNDpGRAN46u/s/mB2IZ50ceC6TYDU2yvgK';
@@ -135,9 +136,13 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(request.url);
   if (url.origin === self.location.origin) {
-    if (request.destination === 'image' && url.pathname.startsWith(recipeImagePath)) {
+    // Only keep the launch images this device uses. Never make shell installation
+    // fetch or depend on the complete set of iPhone sizes.
+    const startupImage = url.pathname.startsWith(startupImagePath) &&
+      /^\d+x\d+-(light|dark)\.png$/.test(url.pathname.slice(startupImagePath.length)) && !url.search;
+    if (startupImage || (request.destination === 'image' && url.pathname.startsWith(recipeImagePath))) {
       event.respondWith((async () => {
-        const cache = await caches.open(IMAGE_CACHE_NAME).catch(() => null);
+        const cache = await caches.open(startupImage ? CACHE_NAME : IMAGE_CACHE_NAME).catch(() => null);
         const cached = await cache?.match(request).catch(() => null);
         if (cached) return cached;
         const response = await fetch(request);

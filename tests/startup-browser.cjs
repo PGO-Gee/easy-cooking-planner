@@ -185,6 +185,7 @@ const root=path.resolve(__dirname,'..');
         const key=(await caches.keys()).find(key=>key.startsWith('wochentisch-recipe-images-'));
         return key&&(await (await caches.open(key)).keys()).length>=14;
       },null,{timeout:8000});
+      await installed.waitForFunction(async()=>Boolean(await caches.match('./icons/startup/1179x2556-dark.png')),null,{timeout:3000});
       await installed.close();
       await pwa.setOffline(true);
       const offline=await pwa.newPage();
@@ -198,6 +199,10 @@ const root=path.resolve(__dirname,'..');
       await offline.locator('.startup-report summary').click({timeout:1500});
       await offline.waitForSelector('.startup-report dd',{timeout:1500});
       assert.match(await offline.locator('.startup-report').innerText(),/1179x2556-dark.png/);
+      await offline.locator('.startup-report').getByText('geladen',{exact:true}).waitFor({timeout:2000});
+      // A blocked request can also occur while the OS still reports a connection.
+      const online=await offline.evaluate(()=>navigator.onLine);
+      await offline.getByText(online?/Cloud-Synchronisierung nicht verfügbar/:/Offline – zuletzt/).waitFor({timeout:2000});
       // Exercise a populated household on a slower CPU with the shell cached.
       // Keep the auth callback pending so a successful render cannot depend on login.
       await offline.evaluate(async()=>{
@@ -245,7 +250,11 @@ const root=path.resolve(__dirname,'..');
         assert.equal(timing.meals,7);
         assert.equal(await tab.locator('#calendar .meal-ingredient').first().textContent(),'5 Portionen');
         assert.equal(await tab.evaluate(()=>shoppingListItems().selected[0].entry.portions),5);
+        assert.equal(await tab.locator('#sync-status').isVisible(),false);
         if(i===0){
+          await tab.waitForSelector('#sync-status:not([hidden])',{timeout:4500});
+          assert.ok(await tab.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=3000));
+          assert.match(await tab.locator('#sync-status-message').innerText(),/Anmeldestatus wird noch geprüft/);
           await tab.locator('#account-avatar').tap({timeout:1500});
           await tab.locator('.startup-report summary').tap({timeout:1500});
           await tab.waitForSelector('.startup-report dd',{timeout:1500});

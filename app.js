@@ -57,6 +57,7 @@ let loadingCloudState=false;
 let cloudStateOverrideInProgress=false;
 let cloudStateOverrideError='';
 let offlineMode=false;
+let authNoticeTimer;
 let explicitSignOutPending=false;
 let signInPromptActive=false;
 let renderedCalendarSnapshot=null;
@@ -1304,7 +1305,17 @@ function startOfflineApp({reauthRequired=false}={}){
   currentHouseholdId='';cookingHouseholdScopeId=loadCookingHouseholdScope(currentUserId);cloudReady=false;offlineMode=true;
   if(!appInitialized)renderCachedApp();
   else{$('#startup-gate').hidden=true;$('#auth-gate').hidden=true;$('.app-shell').hidden=false}
-  updateSyncStatus(navigator.onLine?(reauthRequired?'Zum Synchronisieren ist eine erneute Anmeldung nötig.':'Anmeldestatus wird geprüft – Änderungen bleiben lokal gespeichert.'):'Offline – zuletzt gespeicherte Einkaufsliste verfügbar.',{reauthRequired:navigator.onLine&&reauthRequired});
+  clearTimeout(authNoticeTimer);
+  if(!navigator.onLine)updateSyncStatus('Offline – zuletzt gespeicherte Einkaufsliste verfügbar.');
+  else if(reauthRequired)updateSyncStatus('Zum Synchronisieren ist eine erneute Anmeldung nötig.',{reauthRequired:true});
+  else{
+    // A cached plan is usable immediately. Never cover a more urgent warning.
+    const scope=authScope;
+    authNoticeTimer=setTimeout(()=>{
+      if(scope!==authScope||!offlineMode||!navigator.onLine||!$('#sync-status').hidden||unresolvedConflicts.length)return;
+      updateSyncStatus('Anmeldestatus wird noch geprüft – Änderungen bleiben lokal gespeichert.');
+    },3000);
+  }
   return true;
 }
 async function resumeCloudSession(){
@@ -1555,6 +1566,7 @@ async function initializeAuthentication(){
   const sdk=await loadSupabaseScript();
   authClient=sdk.createClient(supabaseConfig.url,supabaseConfig.publishableKey);
   authClient.auth.onAuthStateChange((event,session)=>{
+    if(session||event==='INITIAL_SESSION'||event==='SIGNED_OUT')clearTimeout(authNoticeTimer);
     if(event==='INITIAL_SESSION')performance.mark('wt-auth');
     setTimeout(()=>{void handleAuthStateChange(event,session).catch(cloudError)},0);
   });
@@ -1563,9 +1575,14 @@ async function initializeAuthentication(){
 function ensureAuthentication(){
   if(!authClientReadyPromise){
     authClientReadyPromise=initializeAuthentication().catch(error=>{
+      clearTimeout(authNoticeTimer);
       authClientReadyPromise=null;
       console.warn('Supabase ist gerade nicht erreichbar:',error);
-      if(appInitialized)updateSyncStatus('Cloud-Synchronisierung nicht verfügbar – Änderungen bleiben lokal gespeichert.');
+      if(appInitialized){
+        if(navigator.onLine&&!unresolvedConflicts.length&&!$('#sync-status').classList.contains('is-storage-error')){
+          updateSyncStatus('Cloud-Synchronisierung nicht verfügbar – Änderungen bleiben lokal gespeichert.');
+        }
+      }
       else{showLogin();showAuthError('Anmeldung nicht verfügbar. Bitte verbinde dich mit dem Internet und versuche es erneut.')}
       return null;
     });

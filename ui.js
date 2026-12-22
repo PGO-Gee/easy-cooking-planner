@@ -158,7 +158,27 @@ function appendStartupReport(account){
   info.textContent='Zeiten ab Seitenaufruf. Die Zeit vom Antippen bis zum Start von WebKit ist nicht enthalten.';
   details.append(summary,info,rows);
   account.append(details);
-  details.addEventListener('toggle',()=>{
+  // A matching media query alone does not prove that the PNG is available.
+  // Load just this size after startup, without delaying the first view.
+  let imageStatus=image?'ausstehend':'–';
+  function checkStartupImage(){
+    const probe=new Image();
+    probe.fetchPriority='low';
+    probe.onload=()=>{
+      const expected=image.href.split('/').pop().split('-')[0];
+      imageStatus=expected===probe.naturalWidth+'x'+probe.naturalHeight?'geladen':'falsche Größe';
+      renderReport();
+    };
+    probe.onerror=()=>{imageStatus='Ladefehler';renderReport()};
+    probe.src=image.href;
+  }
+  if(image)window.addEventListener('load',()=>{
+    if(navigator.serviceWorker&&!controlled){
+      navigator.serviceWorker.ready.then(checkStartupImage,checkStartupImage);
+    }else checkStartupImage();
+  },{once:true});
+  details.addEventListener('toggle',renderReport);
+  function renderReport(){
     if(!details.open)return;
     const nav=performance.getEntriesByType('navigation')[0];
     const time=value=>Number.isFinite(value)?Math.round(value)+' ms':'–';
@@ -169,6 +189,7 @@ function appendStartupReport(account){
       ['Modus',standalone?'Homescreen':'Browser'],
       ['Service Worker',controlled?'aktiv':'inaktiv'],
       ['Passendes Startbild',image?image.href.split('/').pop():'keins'],
+      ['Startbild-Datei',imageStatus],
       ['HTML-Antwort',time(nav?.responseStart||undefined)],
       ['Erster Inhalt',mark('first-contentful-paint')],
       ['App-Code gestartet',mark('wt-boot')],
@@ -180,7 +201,7 @@ function appendStartupReport(account){
       const term=document.createElement('dt'),data=document.createElement('dd');
       term.textContent=label;data.textContent=value;rows.append(term,data);
     }
-  });
+  }
 }
 function uiDialog(id,title){
   let dialog=document.getElementById(id);if(dialog)return dialog;
