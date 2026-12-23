@@ -201,8 +201,11 @@ const root=path.resolve(__dirname,'..');
       assert.match(await offline.locator('.startup-report').innerText(),/1179x2556-dark.png/);
       await offline.locator('.startup-report').getByText('geladen',{exact:true}).waitFor({timeout:2000});
       // A blocked request can also occur while the OS still reports a connection.
-      const online=await offline.evaluate(()=>navigator.onLine);
-      await offline.getByText(online?/Cloud-Synchronisierung nicht verfügbar/:/Offline – zuletzt/).waitFor({timeout:2000});
+      await offline.keyboard.press('Escape');
+      assert.equal(await offline.locator('#sync-status').isVisible(),false);
+      await offline.waitForSelector('#sync-status:not([hidden])',{timeout:15000});
+      assert.match(await offline.locator('#sync-status-message').innerText(),/Cloud-Synchronisierung nicht verfügbar|Offline – zuletzt/);
+      assert.ok(await offline.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=10000));
       // Exercise a populated household on a slower CPU with the shell cached.
       // Keep the auth callback pending so a successful render cannot depend on login.
       await offline.evaluate(async()=>{
@@ -250,10 +253,10 @@ const root=path.resolve(__dirname,'..');
         assert.equal(timing.meals,7);
         assert.equal(await tab.locator('#calendar .meal-ingredient').first().textContent(),'5 Portionen');
         assert.equal(await tab.evaluate(()=>shoppingListItems().selected[0].entry.portions),5);
-        assert.equal(await tab.locator('#sync-status').isVisible(),false);
+        assert.equal(await tab.locator('#sync-status').isVisible(),false,await tab.locator('#sync-status-message').textContent());
         if(i===0){
-          await tab.waitForSelector('#sync-status:not([hidden])',{timeout:4500});
-          assert.ok(await tab.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=3000));
+          await tab.waitForSelector('#sync-status:not([hidden])',{timeout:12500});
+          assert.ok(await tab.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=10000));
           assert.match(await tab.locator('#sync-status-message').innerText(),/Anmeldestatus wird noch geprüft/);
           await tab.locator('#account-avatar').tap({timeout:1500});
           await tab.locator('.startup-report summary').tap({timeout:1500});

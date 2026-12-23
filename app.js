@@ -47,6 +47,9 @@ let stateWriter=null, recoveredLocalState=false;
 let syncCoordinator=null, syncWriteBarrier=null, syncCoordinatorKey='';
 let cloudConnectPromise;
 let realtimeChannel=null;
+let liveSyncNoticeTimer;
+let liveSyncPaused=false;
+const liveSyncNotice='Live-Sync pausiert – beim Öffnen wird die Liste aktualisiert.';
 let cloudSyncTimer;
 let cloudSyncInProgress=false;
 let cloudSyncRequested=false;
@@ -57,7 +60,6 @@ let loadingCloudState=false;
 let cloudStateOverrideInProgress=false;
 let cloudStateOverrideError='';
 let offlineMode=false;
-let authNoticeTimer;
 let explicitSignOutPending=false;
 let signInPromptActive=false;
 let renderedCalendarSnapshot=null;
@@ -285,7 +287,49 @@ document.querySelectorAll('dialog').forEach(dialog=>{
   });
 });
 function showAuthError(message){const error=$('#auth-error');error.textContent=message;error.hidden=!message}
-function updateSyncStatus(message,{reauthRequired=false,storageError=false}={}){const status=$('#sync-status');if(!status)return;const hasConflicts=unresolvedConflicts.length>0;$('#sync-status-message').textContent=message||(hasConflicts?`${unresolvedConflicts.length} Änderung${unresolvedConflicts.length===1?'':'en'} muss${unresolvedConflicts.length===1?'':'en'} geprüft werden.`:'');$('#sync-status-login').hidden=!reauthRequired;$('#sync-status-conflicts').hidden=!hasConflicts;status.hidden=!(message||hasConflicts);status.classList.toggle('is-storage-error',storageError)}
+// Only count foreground time. Retry bursts must not restart the deadline.
+const syncNoticeDelay=10000;
+let pendingSyncNotice, syncNoticeTimer;
+function cancelSyncNotice(){
+  clearTimeout(syncNoticeTimer);
+  syncNoticeTimer=undefined;
+  pendingSyncNotice=undefined;
+}
+function scheduleSyncNotice(){
+  if(!pendingSyncNotice||document.hidden||syncNoticeTimer!==undefined)return;
+  syncNoticeTimer=setTimeout(()=>{
+    const notice=pendingSyncNotice;
+    cancelSyncNotice();
+    if(!notice||notice.scope!==authScope||document.hidden||unresolvedConflicts.length)return;
+    if(notice.online!==navigator.onLine)return;
+    if(!$('#sync-status').hidden&&$('#sync-status-message').textContent!==liveSyncNotice)return;
+    renderSyncStatus(notice.message,notice);
+  },syncNoticeDelay);
+}
+function updateSyncStatus(message,{reauthRequired=false,storageError=false,immediate=false}={}){
+  if(!message||storageError||immediate||unresolvedConflicts.length){
+    cancelSyncNotice();
+    renderSyncStatus(message,{reauthRequired,storageError});
+    return;
+  }
+  const status=$('#sync-status');
+  if(status.classList.contains('is-storage-error'))return;
+  if(!status.hidden&&$('#sync-status-message').textContent===message)return;
+  if(!status.hidden)renderSyncStatus('');
+  if(pendingSyncNotice?.scope!==authScope||pendingSyncNotice?.online!==navigator.onLine)cancelSyncNotice();
+  pendingSyncNotice={message,reauthRequired,scope:authScope,online:navigator.onLine};
+  scheduleSyncNotice();
+}
+function renderSyncStatus(message,{reauthRequired=false,storageError=false,online}={}){
+  const status=$('#sync-status');if(!status)return;
+  status.classList.toggle('is-offline-notice',online===false);
+  const hasConflicts=unresolvedConflicts.length>0;
+  $('#sync-status-message').textContent=message||(hasConflicts?`${unresolvedConflicts.length} Änderung${unresolvedConflicts.length===1?'':'en'} muss${unresolvedConflicts.length===1?'':'en'} geprüft werden.`:'');
+  $('#sync-status-login').hidden=!reauthRequired;
+  $('#sync-status-conflicts').hidden=!hasConflicts;
+  status.hidden=!(message||hasConflicts);
+  status.classList.toggle('is-storage-error',storageError);
+}
 function appStateKey(userId=currentUserId){return `app-state:${userId}`}
 function cloudBackupKey(userId=currentUserId){return `wochentisch-cloud-backup-${userId}`}
 function rememberedOfflineUser(){try{return localStorage.getItem(offlineSessionStorageKey)||''}catch(error){return''}}
@@ -343,7 +387,7 @@ function cleanNutrition(nutrition){
   });
   return Object.keys(cleaned).length?cleaned:null;
 }
-function cloudError(message){console.error(message);if(message?.code==='STALE_VIEW'){updateSyncStatus(message.message,{storageError:true});return}updateSyncStatus('Keine Verbindung – Änderungen bleiben auf diesem Gerät gespeichert.');if(appInitialized&&document.visibilityState==='visible')showToast('Änderung wird lokal gespeichert und später synchronisiert.')}
+function cloudError(message){console.error(message);if(message?.code==='STALE_VIEW'){updateSyncStatus(message.message,{storageError:true});return}updateSyncStatus('Keine Verbindung – Änderungen bleiben auf diesem Gerät gespeichert.')}
 function householdError(message){const error=$('#household-error');error.textContent=message;error.hidden=!message}
 function ensureUuid(value){return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)}
 function newId(){
@@ -561,7 +605,7 @@ async function loadOfflineQueues(userId=currentUserId,householdId=''){
     if(userId!==currentUserId||(householdId&&householdId!==currentHouseholdId))return;
     unresolvedConflicts=conflictRecords.map(record=>record.value).filter(value=>value?.id&&value?.kind&&value.userId===userId&&(!householdId||value.householdId===householdId));
     pendingCatalogImports=importRecords.map(record=>record.value).filter(value=>value?.dishId&&value?.catalogId&&value.userId===userId);
-    updateSyncStatus(householdId?'':$('#sync-status-message').textContent);
+    if(householdId||unresolvedConflicts.length||!$('#sync-status-conflicts').hidden)updateSyncStatus('');
   }catch(error){console.warn('Offline-Vormerkungen konnten nicht geladen werden:',error)}
 }
 function conflictEntityValue(value,conflict){
@@ -1036,7 +1080,6 @@ async function refreshAppData(){
       if(!unresolvedConflicts.length)updateSyncStatus('Zum Synchronisieren ist eine erneute Anmeldung nötig.',{reauthRequired:true});
       return'unavailable';
     }
-    updateSyncStatus('Synchronisierung läuft …');
     clearTimeout(cloudSyncTimer);cloudSyncRequested=true;cloudSyncNotificationRequested=false;
     const succeeded=await flushCloudSync();
     if(!succeeded)return'failed';
@@ -1151,8 +1194,27 @@ function renderCachedApp({showHome=false}={}){
   void prepareFirstFrame($('.app-shell'));
 }
 function stopRealtimeChannel(){
-  if(!realtimeChannel||!authClient)return;
-  authClient.removeChannel(realtimeChannel);realtimeChannel=null;
+  const previous=realtimeChannel;
+  realtimeChannel=null;
+  setLiveSyncPaused(false);
+  if(previous&&authClient)authClient.removeChannel(previous);
+}
+function setLiveSyncPaused(paused){
+  liveSyncPaused=paused;
+  // Give the channel a fresh grace period after returning from the background.
+  if(!paused||document.hidden){
+    clearTimeout(liveSyncNoticeTimer);
+    liveSyncNoticeTimer=undefined;
+    if($('#sync-status-message').textContent===liveSyncNotice)renderSyncStatus('');
+    return;
+  }
+  if(liveSyncNoticeTimer!==undefined)return;
+  const channel=realtimeChannel;
+  liveSyncNoticeTimer=setTimeout(()=>{
+    liveSyncNoticeTimer=undefined;
+    if(channel!==realtimeChannel||!liveSyncPaused||document.hidden||!navigator.onLine||!cloudReady)return;
+    if($('#sync-status').hidden&&!unresolvedConflicts.length&&!pendingSyncNotice)renderSyncStatus(liveSyncNotice);
+  },syncNoticeDelay);
 }
 function subscribeToHouseholdChanges(){
   if(!authClient||!currentHouseholdId||!cloudReady)return;
@@ -1167,10 +1229,10 @@ function subscribeToHouseholdChanges(){
     if(channel!==realtimeChannel)return;
     if(status==='SUBSCRIBED'){
       globalThis.ShoppingTrip?.schedule();
-      if($('#sync-status-message').textContent==='Live-Sync pausiert – beim Öffnen wird die Liste aktualisiert.')updateSyncStatus('');
+      setLiveSyncPaused(false);
       scheduleCloudSync({notify:true});
     }
-    else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')updateSyncStatus('Live-Sync pausiert – beim Öffnen wird die Liste aktualisiert.');
+    else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')setLiveSyncPaused(true);
   });
 }
 function chooseFirstSync(){
@@ -1267,7 +1329,7 @@ async function connectToCloud(){
           const refreshed=await readStateFromCloud(householdId);
           checkScope();
           if(firstSyncChoice==='local'&&hasCloudChanges(cloud.state,refreshed.state)){
-            updateSyncStatus('Der Haushaltsstand hat sich während der Auswahl geändert. Bitte starte den ersten Abgleich erneut.');
+            updateSyncStatus('Der Haushaltsstand hat sich während der Auswahl geändert. Bitte starte den ersten Abgleich erneut.',{immediate:true});
             return;
           }
           cloud=refreshed;
@@ -1305,17 +1367,9 @@ function startOfflineApp({reauthRequired=false}={}){
   currentHouseholdId='';cookingHouseholdScopeId=loadCookingHouseholdScope(currentUserId);cloudReady=false;offlineMode=true;
   if(!appInitialized)renderCachedApp();
   else{$('#startup-gate').hidden=true;$('#auth-gate').hidden=true;$('.app-shell').hidden=false}
-  clearTimeout(authNoticeTimer);
   if(!navigator.onLine)updateSyncStatus('Offline – zuletzt gespeicherte Einkaufsliste verfügbar.');
   else if(reauthRequired)updateSyncStatus('Zum Synchronisieren ist eine erneute Anmeldung nötig.',{reauthRequired:true});
-  else{
-    // A cached plan is usable immediately. Never cover a more urgent warning.
-    const scope=authScope;
-    authNoticeTimer=setTimeout(()=>{
-      if(scope!==authScope||!offlineMode||!navigator.onLine||!$('#sync-status').hidden||unresolvedConflicts.length)return;
-      updateSyncStatus('Anmeldestatus wird noch geprüft – Änderungen bleiben lokal gespeichert.');
-    },3000);
-  }
+  else updateSyncStatus('Anmeldestatus wird noch geprüft – Änderungen bleiben lokal gespeichert.');
   return true;
 }
 async function resumeCloudSession(){
@@ -1566,7 +1620,6 @@ async function initializeAuthentication(){
   const sdk=await loadSupabaseScript();
   authClient=sdk.createClient(supabaseConfig.url,supabaseConfig.publishableKey);
   authClient.auth.onAuthStateChange((event,session)=>{
-    if(session||event==='INITIAL_SESSION'||event==='SIGNED_OUT')clearTimeout(authNoticeTimer);
     if(event==='INITIAL_SESSION')performance.mark('wt-auth');
     setTimeout(()=>{void handleAuthStateChange(event,session).catch(cloudError)},0);
   });
@@ -1575,7 +1628,6 @@ async function initializeAuthentication(){
 function ensureAuthentication(){
   if(!authClientReadyPromise){
     authClientReadyPromise=initializeAuthentication().catch(error=>{
-      clearTimeout(authNoticeTimer);
       authClientReadyPromise=null;
       console.warn('Supabase ist gerade nicht erreichbar:',error);
       if(appInitialized){
@@ -1608,10 +1660,20 @@ async function bootApplication(){
   void ensureAuthentication();
 }
 void bootApplication();
-window.addEventListener('online',()=>{updateConflictCloudAction();void refreshCatalogEditPermission();if(cloudReady)scheduleCloudSync({notify:true});else if(offlineMode)resumeCloudSession();else if(!authClient)void ensureAuthentication()});
+window.addEventListener('online',()=>{
+  if(pendingSyncNotice?.online===false)cancelSyncNotice();
+  if($('#sync-status').classList.contains('is-offline-notice'))renderSyncStatus('');
+  updateConflictCloudAction();void refreshCatalogEditPermission();if(cloudReady)scheduleCloudSync({notify:true});else if(offlineMode)resumeCloudSession();else if(!authClient)void ensureAuthentication()});
 window.addEventListener('offline',()=>{updateConflictCloudAction();if(appInitialized)updateSyncStatus('Offline – Änderungen bleiben lokal gespeichert.')});
 window.addEventListener('pageshow',()=>{if(!appInitialized)return;if(cloudReady)scheduleCloudSync({notify:true});else if(offlineMode&&navigator.onLine)resumeCloudSession()});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!appInitialized)return;if(cloudReady)scheduleCloudSync({notify:true});else if(offlineMode&&navigator.onLine)resumeCloudSession()});
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden){
+    clearTimeout(syncNoticeTimer);
+    syncNoticeTimer=undefined;
+  }else scheduleSyncNotice();
+  if(liveSyncPaused)setLiveSyncPaused(true);
+  if(document.visibilityState!=='visible'||!appInitialized)return;
+  if(cloudReady)scheduleCloudSync({notify:true});else if(offlineMode&&navigator.onLine)resumeCloudSession()});
 function trialDishFields(dish){
   return {
     ...(typeof dish.isTrial==='boolean'?{isTrial:dish.isTrial}:{}),
