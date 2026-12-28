@@ -55,3 +55,131 @@ test('a failed local save ends the refresh and reports the storage error',async(
   vm.runInNewContext(section('function finishPullRefresh()','function cancelPullRefresh()'),context);context.finishPullRefresh();await Promise.resolve();rejectWrite(Error('disk full'));await new Promise(setImmediate);
   assert.equal(statuses.length,1);assert.equal(statuses[0].options.storageError,true);assert.equal(indicators.at(-1),undefined);assert.equal(timers.length,0);
 });
+
+function liveSyncFixture(){
+  let nextId=0;
+  const timers=new Map(),elements=new Map(),classes=new Set();
+  const $=selector=>{
+    if(!elements.has(selector))elements.set(selector,{hidden:true,textContent:'',classList:{
+      contains:name=>classes.has(name),toggle:(name,on)=>on?classes.add(name):classes.delete(name)
+    }});
+    return elements.get(selector);
+  };
+  const status=$('#sync-status'),message=$('#sync-status-message');
+  const context={
+    $,document:{hidden:false},navigator:{onLine:true},cloudReady:true,currentHouseholdId:'home',
+    currentUserId:'user',rememberedOfflineUser:()=>'user',loadCookingHouseholdScope:()=>'',authScope:1,
+    appInitialized:false,renderCachedApp(){},unresolvedConflicts:[],
+    authClient:{channel:()=>({on(){},subscribe(fn){this.emit=fn}}),removeChannel(){}},
+    scheduleCloudSync(){},
+    setTimeout(fn,delay){assert.equal(delay,10000);timers.set(++nextId,fn);return nextId},
+    clearTimeout(id){timers.delete(id)}
+  };
+  vm.runInNewContext(section('let realtimeChannel=', 'let cloudSyncTimer;')+
+    section('const syncNoticeDelay=', 'function appStateKey(')+
+    section('function startOfflineApp(','async function resumeCloudSession(')+
+    section('function stopRealtimeChannel(','function chooseFirstSync(')+
+    'subscribeToHouseholdChanges();this.channel=realtimeChannel;',context);
+  return {context,status,message,timers,emit:context.channel.emit,expire(){for(const fn of timers.values())fn();timers.clear()}};
+}
+test('fast authentication cancels the startup notice before rendering it',()=>{
+  const {context,timers,status,expire}=liveSyncFixture();
+  context.startOfflineApp();
+  assert.equal(timers.size,1);
+  context.updateSyncStatus('');
+  assert.equal(timers.size,0);
+  expire();
+  assert.equal(status.hidden,true);
+});
+test('a delayed auth notice cannot replace warnings, conflicts or a different session',()=>{
+  for(const change of [({status})=>status.hidden=false,({context})=>context.unresolvedConflicts.push({}),({context})=>context.authScope++]){
+    const fixture=liveSyncFixture();
+    fixture.context.startOfflineApp();
+    change(fixture);
+    fixture.expire();
+    assert.equal(fixture.message.textContent,'');
+  }
+});
+test('reauthentication replaces pending progress without extending the ten second deadline',()=>{
+  const {context,timers,status,message,expire}=liveSyncFixture();
+  context.startOfflineApp();
+  context.startOfflineApp({reauthRequired:true});
+  assert.equal(status.hidden,true);
+  assert.deepEqual([...timers.keys()],[1]);
+  expire();
+  assert.match(message.textContent,/erneute Anmeldung/);
+  assert.equal(context.$('#sync-status-login').hidden,false);
+});
+test('offline messages are delayed and dropped if connectivity returns',()=>{
+  for(const reconnect of [true,false]){
+    const {context,status,message,expire}=liveSyncFixture();
+    context.navigator.onLine=false;
+    context.startOfflineApp();
+    assert.equal(status.hidden,true);
+    context.navigator.onLine=reconnect;
+    expire();
+    assert.equal(status.hidden,reconnect);
+    if(!reconnect)assert.match(message.textContent,/^Offline/);
+  }
+});
+test('storage errors and conflicts take priority over background retries',()=>{
+  const {context,status,message,expire}=liveSyncFixture();
+  context.updateSyncStatus('Retry');
+  context.updateSyncStatus('Disk full',{storageError:true});
+  assert.equal(status.hidden,false);
+  context.updateSyncStatus('Retry');
+  expire();
+  assert.equal(message.textContent,'Disk full');
+  context.unresolvedConflicts.push({});
+  context.updateSyncStatus('');
+  assert.equal(context.$('#sync-status-conflicts').hidden,false);
+});
+
+test('short live sync interruptions stay silent and repeated failures keep the original deadline',()=>{
+  const {emit,timers,status,expire}=liveSyncFixture();
+  emit('CHANNEL_ERROR');
+  assert.equal(status.hidden,true);
+  assert.equal(timers.size,1);
+  emit('TIMED_OUT');
+  assert.deepEqual([...timers.keys()],[1]);
+  emit('SUBSCRIBED');
+  assert.equal(timers.size,0);
+  expire();
+  assert.equal(status.hidden,true);
+});
+test('a sustained live sync interruption is reported until reconnect',()=>{
+  const {emit,status,message,expire}=liveSyncFixture();
+  emit('TIMED_OUT');
+  expire();
+  assert.match(message.textContent,/Live-Sync pausiert/);
+  emit('SUBSCRIBED');
+  assert.equal(status.hidden,true);
+});
+test('old household channels and background time cannot trigger a live sync notice',()=>{
+  const {context,emit,status,timers,expire}=liveSyncFixture();
+  emit('CHANNEL_ERROR');
+  context.document.hidden=true;
+  context.setLiveSyncPaused(true);
+  assert.equal(timers.size,0);
+  context.document.hidden=false;
+  context.setLiveSyncPaused(true);
+  assert.deepEqual([...timers.keys()],[2]);
+  context.subscribeToHouseholdChanges();
+  emit('TIMED_OUT');
+  assert.equal(timers.size,0);
+  expire();
+  assert.equal(status.hidden,true);
+});
+test('live sync errors and recovery leave offline and conflict messages alone',()=>{
+  const {context,emit,status,message,expire}=liveSyncFixture();
+  emit('CHANNEL_ERROR');
+  context.updateSyncStatus('Offline');
+  expire();
+  emit('SUBSCRIBED');
+  assert.equal(message.textContent,'Offline');
+  context.updateSyncStatus('');
+  context.unresolvedConflicts.push({});
+  emit('TIMED_OUT');
+  expire();
+  assert.equal(status.hidden,true);
+});

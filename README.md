@@ -122,3 +122,17 @@ Für Probegerichte im Wochenplan die Migration
 vor der zugehörigen PWA-Version anwenden. Im verbundenen Supabase-Projekt ist
 sie als `20261118213658_trial_dishes` eingespielt. Ältere PWA-Versionen können
 synchronisierte Probegerichte bis zum App-Update in der Rezeptsammlung anzeigen.
+
+## Einkaufsmodus
+
+Unter **Einkaufszettel → Einkauf starten** einen Markt wählen. Bei einem aktiven Einkauf erscheint für den Haushalt eine Einladung zum Beitreten. Die Liste verwendet die sieben Tage ab dem Startdatum der gewählten Ansicht. „Beenden“ schließt den Einkauf für alle. Offene Artikel bleiben stehen. Der Zurück-Pfeil verlässt nur die Ansicht.
+
+- Kurzes Tippen hakt ab. Mehrere Häkchen lassen sich fünf Sekunden lang zusammen zurücknehmen. Unter „Erledigt“ können Artikel einzeln zurückgeholt werden.
+- Längeres Drücken oder **••• → Artikel bearbeiten** öffnet die Artikeloptionen. Ein anderer Bereich gilt nur für den gewählten Markt im Haushalt. „Standard verwenden“ entfernt die Zuordnung.
+- Unter **•••** lassen sich Filiale, Lernen, Reihenfolge und Artikelzuordnungen verwalten. Neue Märkte starten mit einer anpassbaren Vorlage. Der aktuelle Laufweg bleibt während des Einkaufs stabil. Zurücksetzen löscht die gelernte Reihenfolge und Positionssperren, eigene Bereiche und Zuordnungen bleiben bestehen.
+- Für Lernen zählt nur ein abgeschlossener Einzeleinkauf mit unveränderten Markteinstellungen. Beitreten oder das serverseitige Eintreffen eines weiteren Abhakenden während der Sitzung sperrt das Lernen. Hinzufügen allein zählt nicht. Es werden höchstens zwölf Bereichsfolgen pro Markt gespeichert. Abstände bis zwölf Sekunden gelten als gemeinsame Gruppe. Wiederbesuchte Bereiche werden ausgelassen. Benachbarte Bereiche tauschen bei mindestens fünf vergleichbaren Beobachtungen und mindestens 80 Prozent Zustimmung. Manuell verschobene Bereiche bleiben gesperrt.
+- Der lokale Cache ist nach Konto und Haushalt getrennt. Offline gestartete Einkäufe sind lokal und lernen nicht. Die Liste selbst nutzt weiterhin den normalen Offline-Abgleich. Zum Beitreten, Speichern von Markteinstellungen und Beenden einer gemeinsamen Sitzung wird eine Verbindung benötigt.
+
+Vor dem Ausliefern auf einer neuen Instanz `supabase/migrations/20261220122724_shopping_trips.sql` nach den bestehenden Migrationen ausführen. Die Tabellen `shopping_stores`, `shopping_store_items` und `shopping_sessions` sind haushaltsbezogen. Nur `shopping_trip_v1` schreibt Marktdaten. Änderungen der Artikelzuordnung erhöhen die Marktversion und lösen darüber den erneuten Abruf aus.
+
+Die Routenlogik lässt sich mit `node --test tests/shopping-route.test.cjs` prüfen. Der isolierte Datenbanktest `node tests/shopping-trip-postgres.mjs` verwendet `@electric-sql/pglite` und benötigt keine Zugangsdaten.

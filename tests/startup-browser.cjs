@@ -43,6 +43,21 @@ const root=path.resolve(__dirname,'..');
     const navigation=page.goto('http://localhost/',{waitUntil:'domcontentloaded'});
     await page.waitForSelector('#startup-gate',{timeout:2000});
     await page.waitForFunction(()=>performance.getEntriesByName('first-contentful-paint').length>0,null,{timeout:2000});
+    for(const [width,height] of [[320,568],[393,852],[852,393],[390,300],[1280,800]]){
+      for(const colorScheme of ['light','dark']){
+        await page.setViewportSize({width,height});
+        await page.emulateMedia({colorScheme,reducedMotion:'reduce'});
+        const gate=await page.locator('#startup-gate').evaluate(element=>{
+          const logo=element.querySelector('svg').getBoundingClientRect();
+          const copy=element.querySelector('p').getBoundingClientRect();
+          return {background:getComputedStyle(element).backgroundColor,
+            centered:Math.abs(logo.x+logo.width/2-innerWidth/2)<1 && Math.abs(logo.y+logo.height/2-innerHeight/2)<1,
+            fits:logo.width===72 && copy.top>logo.bottom && copy.bottom<=innerHeight && document.documentElement.scrollWidth===innerWidth};
+        });
+        assert.equal(gate.background,colorScheme==='dark'?'rgb(23, 27, 33)':'rgb(246, 247, 250)');
+        assert.ok(gate.centered && gate.fits,JSON.stringify({width,height,gate}));
+      }
+    }
     releaseStyles();
     await navigation;
     await page.waitForFunction(()=>offlineStoreReady);
@@ -77,6 +92,19 @@ const root=path.resolve(__dirname,'..');
         assert.equal(result.fallback,false);
         if(width<1024)assert.match(result.hero,/gnocchi-auflauf\.jpg/);
         assert.equal(result.name,'Gnocchi-Auflauf');
+        await page.locator('#account-avatar').click({timeout:1500});
+        const summary=page.locator('.startup-report summary');
+        await summary.click({timeout:1500});
+        await page.waitForSelector('.startup-report dd',{timeout:1500});
+        const report=await page.locator('#account-dialog').evaluate(dialog=>({
+          fits:dialog.scrollWidth<=dialog.clientWidth&&dialog.getBoundingClientRect().height<=innerHeight,
+          touch:dialog.querySelector('summary').getBoundingClientRect().height,
+          values:Object.fromEntries([...dialog.querySelectorAll('dt')].map(dt=>[dt.textContent,dt.nextElementSibling.textContent]))
+        }));
+        assert.ok(report.fits&&report.touch>=44);
+        assert.match(report.values['Ansicht freigegeben'],/^\d+ ms$/);
+        assert.match(report.values['Lokale Daten bereit'],/^\d+ ms$/);
+        await page.keyboard.press('Escape');
       }
     }
     const pulls=await page.evaluate(async()=>{
@@ -143,7 +171,7 @@ const root=path.resolve(__dirname,'..');
     });
     await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
     try{
-      const pwa=await browser.newContext({viewport:{width:390,height:844}});
+      const pwa=await browser.newContext({viewport:{width:393,height:852},screen:{width:393,height:852},deviceScaleFactor:3,isMobile:true,hasTouch:true,colorScheme:'dark'});
       pwa.on('page',tab=>tab.on('pageerror',error=>errors.push(error.message)));
       await pwa.addInitScript(observeFrame);
       await pwa.route('https://**/*',route=>route.abort());
@@ -157,6 +185,7 @@ const root=path.resolve(__dirname,'..');
         const key=(await caches.keys()).find(key=>key.startsWith('wochentisch-recipe-images-'));
         return key&&(await (await caches.open(key)).keys()).length>=14;
       },null,{timeout:8000});
+      await installed.waitForFunction(async()=>Boolean(await caches.match('./icons/startup/1179x2556-dark.png')),null,{timeout:3000});
       await installed.close();
       await pwa.setOffline(true);
       const offline=await pwa.newPage();
@@ -166,6 +195,78 @@ const root=path.resolve(__dirname,'..');
       console.log('Offline restart',result);
       assert.ok(result.count>1&&result.ready&&result.fonts&&!result.fallback);
       assert.equal(await offline.locator('#calendar img').count(),7);
+      await offline.locator('#account-avatar').click({timeout:1500});
+      await offline.locator('.startup-report summary').click({timeout:1500});
+      await offline.waitForSelector('.startup-report dd',{timeout:1500});
+      assert.match(await offline.locator('.startup-report').innerText(),/1179x2556-dark.png/);
+      await offline.locator('.startup-report').getByText('geladen',{exact:true}).waitFor({timeout:2000});
+      // A blocked request can also occur while the OS still reports a connection.
+      await offline.keyboard.press('Escape');
+      assert.equal(await offline.locator('#sync-status').isVisible(),false);
+      await offline.waitForSelector('#sync-status:not([hidden])',{timeout:15000});
+      assert.match(await offline.locator('#sync-status-message').innerText(),/Cloud-Synchronisierung nicht verfügbar|Offline – zuletzt/);
+      assert.ok(await offline.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=10000));
+      // Exercise a populated household on a slower CPU with the shell cached.
+      // Keep the auth callback pending so a successful render cannot depend on login.
+      await offline.evaluate(async()=>{
+        const record=structuredClone(state);
+        const ingredients=['Zwiebeln','Tomaten','Paprika','Kartoffeln','Knoblauch','Salz','Pfeffer','Milch','Butter','Mehl','Karotten','Olivenöl'];
+        while(record.dishes.length<250){
+          record.dishes.push({id:crypto.randomUUID(),name:'Rezept '+record.dishes.length,ingredients,
+            recipe:{servings:4,ingredients:ingredients.map(name=>({name,amount:50,unit:'g'})),steps:['Vorbereiten','Kochen']}});
+        }
+        for(let i=1;i<=52;i++){
+          const monday=mondayFor(rangeDates()[0]);
+          monday.setDate(monday.getDate()-7*i);
+          record.plans[keyFor(monday)]=Array.from({length:7},(_,j)=>[record.dishes[i+j].id]);
+        }
+        record.cookingEntries=WochentischCookingPlan.normalizeEntries(record);
+        const today=keyFor(rangeDates()[0]);
+        Object.values(record.cookingEntries).find(entry=>entry.date===today).portions=5;
+        await WochentischStore.put('records',appStateKey(),record);
+      });
+      await offline.close();
+      await pwa.setOffline(false);
+      const samples=[];
+      for(let i=0;i<5;i++){
+        const tab=await pwa.newPage();
+        const cdp=await pwa.newCDPSession(tab);
+        await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
+        await tab.addInitScript(()=>{
+          window.supabase={createClient:()=>({auth:{
+            onAuthStateChange(){window.authStarted=performance.now()}
+          }})};
+          const get=IDBObjectStore.prototype.get;
+          IDBObjectStore.prototype.get=function(...args){
+            const request=get.apply(this,args);
+            request.addEventListener('success',()=>{window.firstRead??=performance.now()});
+            return request;
+          };
+        });
+        await tab.goto(url,{waitUntil:'domcontentloaded'});
+        await tab.waitForFunction(()=>window.firstFrame&&window.authStarted,null,{timeout:5000});
+        const timing=await tab.evaluate(()=>({
+          read:Math.round(window.firstRead),authStart:Math.round(window.authStarted),visible:window.firstFrame.ms,
+          dishes:state.dishes.length,meals:document.querySelectorAll('#calendar .meal-name').length
+        }));
+        assert.equal(timing.dishes,250);
+        assert.equal(timing.meals,7);
+        assert.equal(await tab.locator('#calendar .meal-ingredient').first().textContent(),'5 Portionen');
+        assert.equal(await tab.evaluate(()=>shoppingListItems().selected[0].entry.portions),5);
+        assert.equal(await tab.locator('#sync-status').isVisible(),false,await tab.locator('#sync-status-message').textContent());
+        if(i===0){
+          await tab.waitForSelector('#sync-status:not([hidden])',{timeout:12500});
+          assert.ok(await tab.evaluate(()=>performance.now()-performance.getEntriesByName('wt-render')[0].startTime>=10000));
+          assert.match(await tab.locator('#sync-status-message').innerText(),/Anmeldestatus wird noch geprüft/);
+          await tab.locator('#account-avatar').tap({timeout:1500});
+          await tab.locator('.startup-report summary').tap({timeout:1500});
+          await tab.waitForSelector('.startup-report dd',{timeout:1500});
+          assert.equal(await tab.locator('.startup-report dd').last().textContent(),'–');
+        }
+        samples.push(timing);
+        await tab.close();
+      }
+      console.log('Cached start, 4x CPU slowdown (ms)',samples);
       await pwa.close();
     }finally{server.close()}
     assert.deepEqual(errors,[]);

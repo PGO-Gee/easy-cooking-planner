@@ -209,5 +209,8 @@
     });
   }
 
+  // Overlap opening IndexedDB with the remaining deferred scripts.
+  // initializeOfflineData awaits the same promise and handles failures.
+  void openDatabase().catch(() => {});
   window.WochentischStore = Object.freeze({ openDatabase, get, getAll, getKeys, put, remove, writeBatch, writeBatchIfUnchanged, migrateLegacyStorage });
 })();
